@@ -3,9 +3,9 @@ const CUSTOMER_SITES = {
         api: 'https://moduzy.com/api.php/provide/vod',
         name: '魔都资源',
     },
-    mozhuazy: {
-        api: 'http://cj.lziapi.com/api.php/provide/vod',
-        name: '量子資源',
+    ikun: {
+        api: 'https://ikunzyapi.com/api.php/provide/vod/',
+        name: 'ikun|点播',
     },
     maotai: {
         api: 'http://hongniuzy2.com/api.php/provide/vod',

@@ -728,8 +728,32 @@ async function search() {
             });
         }
 
+        // 预先计算封面地址：https 封面直连（no-referrer），失败再走代理；http 封面直接走带鉴权的代理，避免混合内容被拦截
+        const NO_COVER_IMG = 'image/nocover.svg';
+        const buildProxiedCover = async (pic) => {
+            const url = PROXY_URL + encodeURIComponent(pic);
+            return window.ProxyAuth?.addAuthToProxyUrl ? await window.ProxyAuth.addAuthToProxyUrl(url) : url;
+        };
+        const coverUrls = await Promise.all(allResults.map(async item => {
+            const pic = (item.vod_pic || '').toString().trim();
+            if (!/^https?:\/\//i.test(pic)) return null;
+            try {
+                const proxied = await buildProxiedCover(pic);
+                return pic.toLowerCase().startsWith('https://')
+                    ? { src: pic, fallback: proxied }
+                    : { src: proxied, fallback: '' };
+            } catch (e) {
+                return { src: pic, fallback: '' };
+            }
+        }));
+        const escapeAttr = (str) => (str || '').toString()
+            .replace(/&/g, '&amp;')
+            .replace(/"/g, '&quot;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
+
         // 添加XSS保护，使用textContent和属性转义
-        const safeResults = allResults.map(item => {
+        const safeResults = allResults.map((item, index) => {
             const safeId = item.vod_id ? item.vod_id.toString().replace(/[^\w-]/g, '') : '';
             const safeName = (item.vod_name || '').toString()
                 .replace(/</g, '&lt;')
@@ -744,7 +768,8 @@ async function search() {
                 `data-api-url="${item.api_url.replace(/"/g, '&quot;')}"` : '';
 
             // 修改为水平卡片布局，图片在左侧，文本在右侧，并优化样式
-            const hasCover = item.vod_pic && item.vod_pic.startsWith('http');
+            const cover = coverUrls[index];
+            const hasCover = !!cover;
 
             return `
                 <div class="card-hover bg-[#111] rounded-lg overflow-hidden cursor-pointer transition-all hover:scale-[1.02] h-full shadow-sm hover:shadow-md" 
@@ -752,10 +777,11 @@ async function search() {
                     <div class="flex h-full">
                         ${hasCover ? `
                         <div class="relative flex-shrink-0 search-card-img-container">
-                            <img src="${item.vod_pic}" alt="${safeName}" 
+                            <img src="${escapeAttr(cover.src)}" alt="${safeName}" 
                                  class="h-full w-full object-cover transition-transform hover:scale-110" 
-                                 onerror="this.onerror=null; this.src='https://via.placeholder.com/300x450?text=无封面'; this.classList.add('object-contain');" 
-                                 loading="lazy">
+                                 data-fallback="${escapeAttr(cover.fallback)}"
+                                 onerror="if (this.dataset.fallback) { this.src = this.dataset.fallback; this.dataset.fallback = ''; } else { this.onerror = null; this.src = '${NO_COVER_IMG}'; this.classList.add('object-contain'); }" 
+                                 loading="lazy" referrerpolicy="no-referrer">
                             <div class="absolute inset-0 bg-gradient-to-r from-black/30 to-transparent"></div>
                         </div>` : ''}
                         

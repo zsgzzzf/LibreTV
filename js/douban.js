@@ -499,6 +499,25 @@ async function fetchDoubanData(url) {
     }
 }
 
+// 豆瓣封面直连失败时，回退到带鉴权参数的代理地址
+// （代理端要求 auth 参数，未带鉴权的代理地址会返回 401）
+async function handleDoubanCoverError(img) {
+    img.onerror = null;
+    const originalSrc = img.dataset.originalSrc;
+    if (!originalSrc) return;
+    const proxiedUrl = PROXY_URL + encodeURIComponent(originalSrc);
+    try {
+        img.src = window.ProxyAuth?.addAuthToProxyUrl
+            ? await window.ProxyAuth.addAuthToProxyUrl(proxiedUrl)
+            : proxiedUrl;
+    } catch (e) {
+        console.error('生成豆瓣封面代理地址失败:', e);
+        img.src = proxiedUrl;
+    }
+    img.classList.add('object-contain');
+}
+window.handleDoubanCoverError = handleDoubanCoverError;
+
 // 抽取渲染豆瓣卡片的逻辑到单独函数
 function renderDoubanCards(data, container) {
     // 创建文档片段以提高性能
@@ -532,15 +551,19 @@ function renderDoubanCards(data, container) {
             // 1. 直接使用豆瓣图片URL (添加no-referrer属性)
             const originalCoverUrl = item.cover;
             
-            // 2. 也准备代理URL作为备选
-            const proxiedCoverUrl = PROXY_URL + encodeURIComponent(originalCoverUrl);
+            // 2. 直连失败时由 handleDoubanCoverError 回退到带鉴权的代理URL
+            const safeCoverUrl = String(originalCoverUrl || '')
+                .replace(/&/g, '&amp;')
+                .replace(/"/g, '&quot;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;');
             
             // 为不同设备优化卡片布局
             card.innerHTML = `
                 <div class="relative w-full aspect-[2/3] overflow-hidden cursor-pointer" onclick="fillAndSearchWithDouban('${safeTitle}')">
-                    <img src="${originalCoverUrl}" alt="${safeTitle}" 
+                    <img src="${safeCoverUrl}" alt="${safeTitle}" data-original-src="${safeCoverUrl}"
                         class="w-full h-full object-cover transition-transform duration-500 hover:scale-110"
-                        onerror="this.onerror=null; this.src='${proxiedCoverUrl}'; this.classList.add('object-contain');"
+                        onerror="handleDoubanCoverError(this)"
                         loading="lazy" referrerpolicy="no-referrer">
                     <div class="absolute inset-0 bg-gradient-to-t from-black to-transparent opacity-60"></div>
                     <div class="absolute bottom-2 left-2 bg-black/70 text-white text-xs px-2 py-1 rounded-sm">

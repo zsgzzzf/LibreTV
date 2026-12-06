@@ -269,9 +269,16 @@ export async function onRequest(context) {
                  throw new Error(`HTTP error ${response.status}: ${response.statusText}. URL: ${targetUrl}. Body: ${errorBody.substring(0, 150)}`);
             }
 
+            const contentType = response.headers.get('Content-Type') || '';
+
+            // 图片等二进制内容不能按文本读取，否则会损坏，直接返回原始流
+            if (isBinaryContentType(contentType)) {
+                logDebug(`二进制内容，直接透传: ${targetUrl}, Content-Type: ${contentType}`);
+                return { content: null, body: response.body, binary: true, contentType, responseHeaders: response.headers };
+            }
+
             // 读取响应内容为文本
             const content = await response.text();
-            const contentType = response.headers.get('Content-Type') || '';
             logDebug(`请求成功: ${targetUrl}, Content-Type: ${contentType}, 内容长度: ${content.length}`);
             return { content, contentType, responseHeaders: response.headers }; // 同时返回原始响应头
 
@@ -280,6 +287,13 @@ export async function onRequest(context) {
             // 抛出更详细的错误
             throw new Error(`请求目标URL失败 ${targetUrl}: ${error.message}`);
         }
+    }
+
+    // 判断是否是二进制内容（图片/视频/音频等），这类内容需要原样透传
+    function isBinaryContentType(contentType) {
+        const ct = (contentType || '').toLowerCase();
+        return ct.startsWith('image/') || ct.startsWith('video/') || ct.startsWith('font/')
+            || ct.startsWith('application/octet-stream') || ct.startsWith('video/mp2t');
     }
 
     // 判断是否是 M3U8 内容
@@ -521,7 +535,10 @@ export async function onRequest(context) {
                     try { headers = JSON.parse(cachedData.headers); } catch(e){} // 解析头部
                     const contentType = headers['content-type'] || headers['Content-Type'] || '';
 
-                    if (isM3u8Content(content, contentType)) {
+                    if (isBinaryContentType(contentType)) {
+                        // 旧版本按文本缓存的二进制内容已损坏，忽略缓存重新请求
+                        logDebug(`忽略已损坏的二进制缓存: ${targetUrl}`);
+                    } else if (isM3u8Content(content, contentType)) {
                         logDebug(`缓存内容是 M3U8，重新处理: ${targetUrl}`);
                         const processedM3u8 = await processM3u8Content(targetUrl, content, 0, env);
                         return createM3u8Response(processedM3u8);
@@ -539,7 +556,20 @@ export async function onRequest(context) {
         }
 
         // --- 实际请求 ---
-        const { content, contentType, responseHeaders } = await fetchContentWithType(targetUrl);
+        const { content, body, binary, contentType, responseHeaders } = await fetchContentWithType(targetUrl);
+
+        // --- 二进制内容（如封面图片）：原样透传，不写入 KV 缓存 ---
+        if (binary) {
+            const binaryHeaders = new Headers(responseHeaders);
+            // fetch 已解压响应体，去掉可能不再匹配的编码/长度头
+            binaryHeaders.delete('content-encoding');
+            binaryHeaders.delete('content-length');
+            binaryHeaders.set('Cache-Control', `public, max-age=${CACHE_TTL}`);
+            binaryHeaders.set("Access-Control-Allow-Origin", "*");
+            binaryHeaders.set("Access-Control-Allow-Methods", "GET, HEAD, POST, OPTIONS");
+            binaryHeaders.set("Access-Control-Allow-Headers", "*");
+            return createResponse(body, 200, binaryHeaders);
+        }
 
         // --- 写入缓存 (KV) ---
         if (kvNamespace) {

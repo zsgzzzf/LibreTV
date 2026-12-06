@@ -40,7 +40,7 @@ const CUSTOMER_SITES = {
     },
     dyttzy: {
         api: 'http://caiji.dyttzyapi.com/api.php/provide/vod',
-        name: '电影天堂【不可直接看】',
+        name: '电影天堂',
     },
     wolongzy: {
         api: 'http://api.ukuapi.com/api.php/provide/vod',

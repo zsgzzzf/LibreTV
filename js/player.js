@@ -407,6 +407,20 @@ function initPlayer(videoUrl) {
         art.destroy();
         art = null;
     }
+    if (currentHls && currentHls.destroy) {
+        try { currentHls.destroy(); } catch (e) { }
+        currentHls = null;
+    }
+
+    // 网页播放页（如电影天堂的 /share/ 链接）不是 m3u8，直接嵌入网页播放
+    if (isWebPagePlayUrl(videoUrl)) {
+        showWebPagePlayer(videoUrl);
+        return;
+    }
+    const playerEl = document.getElementById('player');
+    if (playerEl && playerEl.querySelector('.web-page-player')) {
+        playerEl.innerHTML = '';
+    }
 
     // 配置HLS.js选项
     const hlsConfig = {
@@ -932,7 +946,7 @@ function playEpisode(index) {
     currentUrl.searchParams.delete('position');
     window.history.replaceState({}, '', currentUrl.toString());
 
-    if (isWebkit) {
+    if (isWebkit || !art || isWebPagePlayUrl(url)) {
         initPlayer(url);
     } else {
         art.switch = url;
@@ -1790,4 +1804,49 @@ async function switchToResource(sourceKey, vodId) {
     } finally {
         hideLoading();
     }
+}
+
+// 判断是否为网页播放页而不是视频流（不含 .m3u8 / .mp4 等媒体后缀，且路径含 /share/ 或 /play/ 等）
+function isWebPagePlayUrl(url) {
+    try {
+        const u = new URL(url);
+        if (/\.(m3u8|mp4|flv|m4v|webm|mkv|ts)(\?|$)/i.test(u.pathname + u.search)) return false;
+        return /\/(share|play|player|embed)\//i.test(u.pathname) || /\.html?$/i.test(u.pathname);
+    } catch (e) {
+        return false;
+    }
+}
+
+// 用 iframe 嵌入网页播放页，并提供“新窗口打开”按钮（对方禁止嵌入时可用）
+function showWebPagePlayer(url) {
+    const playerEl = document.getElementById('player');
+    if (!playerEl) return;
+    playerEl.innerHTML = '';
+
+    const wrap = document.createElement('div');
+    wrap.className = 'web-page-player';
+    wrap.style.cssText = 'position:relative;width:100%;aspect-ratio:16/9;background:#000;';
+
+    const iframe = document.createElement('iframe');
+    iframe.src = url;
+    iframe.setAttribute('allowfullscreen', 'true');
+    iframe.setAttribute('allow', 'autoplay; fullscreen; picture-in-picture');
+    iframe.setAttribute('referrerpolicy', 'no-referrer');
+    iframe.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;border:0;';
+    wrap.appendChild(iframe);
+
+    const openBtn = document.createElement('a');
+    openBtn.href = url;
+    openBtn.target = '_blank';
+    openBtn.rel = 'noopener noreferrer';
+    openBtn.textContent = '新窗口打开';
+    openBtn.style.cssText = 'position:absolute;top:8px;right:8px;z-index:2;padding:4px 10px;font-size:12px;color:#fff;background:rgba(0,0,0,.6);border:1px solid #555;border-radius:6px;text-decoration:none;';
+    wrap.appendChild(openBtn);
+
+    playerEl.appendChild(wrap);
+
+    const loadingEl = document.getElementById('player-loading');
+    if (loadingEl) loadingEl.style.display = 'none';
+    const errorEl = document.getElementById('error');
+    if (errorEl) errorEl.style.display = 'none';
 }

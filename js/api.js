@@ -149,7 +149,21 @@ async function handleApiRequest(url) {
                 let episodes = [];
                 
                 if (videoDetail.vod_play_url) {
-                    episodes = pickPlayableEpisodes(videoDetail.vod_play_url, videoDetail.vod_play_from);
+                    // 分割不同播放源
+                    const playSources = videoDetail.vod_play_url.split('$$$');
+                    
+                    // 提取第一个播放源的集数（通常为主要源）
+                    if (playSources.length > 0) {
+                        const mainSource = playSources[0];
+                        const episodeList = mainSource.split('#');
+                        
+                        // 从每个集数中提取URL
+                        episodes = episodeList.map(ep => {
+                            const parts = ep.split('$');
+                            // 返回URL部分(通常是第二部分，如果有的话)
+                            return parts.length > 1 ? parts[1] : '';
+                        }).filter(url => url && (url.startsWith('http://') || url.startsWith('https://')));
+                    }
                 }
                 
                 // 如果没有找到播放地址，尝试使用正则表达式查找m3u8链接
@@ -619,25 +633,4 @@ async function testSiteAvailability(apiUrl) {
         console.error('站点可用性测试失败:', error);
         return false;
     }
-}
-
-// 从 vod_play_url 中挑选可直接播放的那一组播放源。
-// 有些源（如电影天堂）第一组是网页分享页（/share/xxx），第二组才是 m3u8，
-// 所以优先选 vod_play_from 名含 m3u8 或链接本身是 .m3u8 的那一组。
-function pickPlayableEpisodes(playUrl, playFrom) {
-    const groups = String(playUrl).split('$$$');
-    const fromNames = String(playFrom || '').split('$$$');
-    const parsed = groups.map((group, i) => ({
-        from: (fromNames[i] || '').toLowerCase(),
-        urls: group.split('#').map(ep => {
-            const parts = ep.split('$');
-            return (parts.length > 1 ? parts[1] : parts[0] || '').trim();
-        }).filter(url => url.startsWith('http://') || url.startsWith('https://'))
-    })).filter(g => g.urls.length > 0);
-    if (parsed.length === 0) return [];
-    const isM3u8 = url => /\.m3u8(\?|$)/i.test(url);
-    const best = parsed.find(g => g.urls.some(isM3u8))
-        || parsed.find(g => g.from.includes('m3u8'))
-        || parsed[0];
-    return best.urls;
 }
